@@ -439,3 +439,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   #authScreen .auth-layout{height:100vh;height:100dvh;min-height:0;max-height:100dvh;padding-top:max(18px,calc(18px + env(safe-area-inset-top,0px)));padding-bottom:max(18px,calc(18px + env(safe-area-inset-bottom,0px)));overflow-y:auto;overscroll-behavior:contain}
   .comparison-options{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+.highlights-card{margin-bottom:16px}
+.highlight-item .txt>div:first-child{line-height:1.35}
+.highlight-icon{background:var(--soft);color:var(--graf);display:inline-grid;place-items:center}
+.section-title{margin:6px 0 10px}.section-title h2{margin:0}
+.calendar-scope{margin-top:10px;justify-content:center}
