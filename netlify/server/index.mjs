@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, randomBytes } from 'node:crypto';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
@@ -19,6 +19,36 @@ if (process.env.NODE_ENV === 'production') {
   }
 }
 process.env.NODE_ENV ||= 'development';
+
+// Segredos de sessão: usa as variáveis de ambiente se existirem; senão gera uma vez
+// e guarda no Netlify Blobs para que as sessões sobrevivam a reinícios.
+async function ensureSecrets() {
+  const keys = ['SESSION_SECRET', 'RATE_LIMIT_SECRET'];
+  if (keys.every(key => (process.env[key] || '').length >= 32)) return;
+  let store = null;
+  if (process.env.NETLIFY || process.env.NETLIFY_BLOBS_CONTEXT) {
+    try {
+      const { getStore } = await import('@netlify/blobs');
+      store = getStore({ name: 'punhetometro-secrets', consistency: 'strong' });
+    } catch (error) {
+      console.error('Blobs indisponível para segredos:', error.message);
+    }
+  }
+  for (const key of keys) {
+    if ((process.env[key] || '').length >= 32) continue;
+    let value = store ? await store.get(key).catch(() => null) : null;
+    if (!value || value.length < 32) {
+      value = randomBytes(48).toString('base64url');
+      if (store) {
+        await store.set(key, value, { onlyIfNew: true }).catch(() => {});
+        value = (await store.get(key).catch(() => null)) || value;
+      }
+    }
+    process.env[key] = value;
+  }
+}
+
+await ensureSecrets();
 
 const db = require('../../src/db.js');
 const { hashPassword } = require('../../src/services/security-crypto.js');
