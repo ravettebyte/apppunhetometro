@@ -8,3 +8,6 @@ coverage/
 npm-debug.log*
 database/*.json
 database/*.json.*.tmp
+
+# Local Netlify folder
+.netlify
