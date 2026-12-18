@@ -66,6 +66,7 @@
   let gaugeType = 'pointer';
   let selectedDate = '';
   let calendarMonth = new Date();
+  let calendarScope = 'mine';
   let selectedMemberId = null;
   let selectedComparisonMemberIds = null;
   let historyQuery = '';
@@ -522,12 +523,81 @@
     });
   }
 
+  function groupActivities() {
+    return [...activities].sort((left, right) => right.occurred_at.localeCompare(left.occurred_at));
+  }
+
+  function calendarActivities() {
+    return calendarScope === 'group' ? groupActivities() : personalActivities();
+  }
+
+  function calendarScopeControls() {
+    return `<div class="seg calendar-scope" aria-label="Registros exibidos no calendário">${[
+      ['mine', 'Só os meus'], ['group', 'Grupo todo']
+    ].map(([scope, label]) => `<button type="button" data-action="calendar-scope" data-value="${scope}" class="${calendarScope === scope ? 'on' : ''}" aria-pressed="${calendarScope === scope}">${label}</button>`).join('')}</div>`;
+  }
+
+  function relativeTime(value) {
+    const diff = Date.now() - new Date(value).getTime();
+    if (Number.isNaN(diff)) return '';
+    if (diff < 0) return 'agendado para ' + formatDate(value);
+    const minutes = Math.floor(diff / 60000);
+    if (minutes < 1) return 'agora mesmo';
+    if (minutes < 60) return `há ${minutes} min`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `há ${hours} h`;
+    const days = Math.floor(hours / 24);
+    return days === 1 ? 'ontem' : `há ${days} dias`;
+  }
+
+  function timeOfDay(value) {
+    return new Date(value).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function highlightsMarkup() {
+    const all = groupActivities();
+    const now = new Date();
+    const items = [];
+    const nameOf = id => id === currentUser.id ? 'Você' : (memberById(id)?.displayName || 'Um membro do grupo');
+    const past = all.filter(record => new Date(record.occurred_at) <= now);
+    past.slice(0, 3).forEach((record, index) => {
+      const person = memberById(record.owner_id);
+      items.push([person, `<strong>${esc(nameOf(record.owner_id))}</strong> registrou ${esc(activityLabel(record).toLowerCase())} às ${esc(timeOfDay(record.occurred_at))}`,
+        `${relativeTime(record.occurred_at)}${index === 0 ? ' · mais recente' : ''}`]);
+    });
+    const month = monthRecords(all, now.getFullYear(), now.getMonth());
+    const counts = new Map();
+    for (const record of month) {
+      const ids = [record.owner_id, ...(record.participants || [])
+        .filter(participant => participant.status === 'accepted').map(participant => participant.memberId)];
+      for (const id of new Set(ids)) counts.set(id, (counts.get(id) || 0) + 1);
+    }
+    const ranking = [...counts.entries()].sort((left, right) => right[1] - left[1]);
+    if (ranking.length) {
+      const [leaderId, total] = ranking[0];
+      items.push([memberById(leaderId), `<strong>${esc(nameOf(leaderId))}</strong> lidera o mês com ${total} registro(s)`, 'ranking do mês']);
+    }
+    const today = localDateKey(now);
+    const todayCount = all.filter(record => localDateKey(new Date(record.occurred_at)) === today).length;
+    items.push([null, todayCount ? `O grupo já tem <strong>${todayCount}</strong> registro(s) hoje` : 'Ninguém registrou nada hoje ainda', 'hoje']);
+    const online = activeMembers().filter(member => member.isOnline && member.id !== currentUser.id);
+    if (online.length) {
+      items.push([null, `<strong>${esc(online.slice(0, 3).map(member => member.displayName).join(', '))}</strong>${online.length > 3 ? ` e mais ${online.length - 3}` : ''} ${online.length === 1 ? 'está' : 'estão'} online agora`, 'presença']);
+    }
+    return `<section class="card highlights-card"><div class="top"><h2>Destaques</h2><span class="sub">Atualizado ${esc(timeOfDay(now))}</span></div>
+      <div class="highlights">${items.map(([person, text, meta]) => `<div class="item highlight-item">
+        ${person ? avatar(person) : '<span class="av highlight-icon" aria-hidden="true">★</span>'}
+        <div class="txt"><div>${text}</div><div class="sub">${esc(meta)}</div></div>
+      </div>`).join('')}</div>
+    </section>`;
+  }
+
   function calendarMarkup(month, compact = false) {
     const year = month.getFullYear();
     const monthIndex = month.getMonth();
     const first = new Date(year, monthIndex, 1).getDay();
     const last = new Date(year, monthIndex + 1, 0).getDate();
-    const own = personalActivities();
+    const own = calendarActivities();
     const days = [];
     for (let blank = 0; blank < first; blank += 1) days.push('<span class="calendar-blank" aria-hidden="true"></span>');
     for (let day = 1; day <= last; day += 1) {
@@ -543,21 +613,25 @@
         <button type="button" data-action="calendar-month" data-value="1" aria-label="Próximo mês">›</button>
       </div>
       <div class="cal"><b>D</b><b>S</b><b>T</b><b>Q</b><b>Q</b><b>S</b><b>S</b>${days.join('')}</div>
-      <p class="sub">${monthRecords(own, year, monthIndex).length} registro(s) no mês</p>
+      ${compact ? '' : calendarScopeControls()}
+      <p class="sub">${monthRecords(own, year, monthIndex).length} registro(s) no mês${calendarScope === 'group' ? ' (grupo todo)' : ''}</p>
     </section>`;
   }
 
   function renderHome() {
     const own = personalActivities();
+    const all = groupActivities();
     const now = new Date();
-    const month = monthRecords(own, now.getFullYear(), now.getMonth());
+    const ownMonth = monthRecords(own, now.getFullYear(), now.getMonth());
+    const ownActiveDays = new Set(ownMonth.map(record => localDateKey(new Date(record.occurred_at)))).size;
+    const month = monthRecords(all, now.getFullYear(), now.getMonth());
     const activeDays = new Set(month.map(record => localDateKey(new Date(record.occurred_at)))).size;
     const week = getRange('week').map(date => localDateKey(date));
-    const lastWeekCount = own.filter(record => week.includes(localDateKey(new Date(record.occurred_at)))).length;
+    const lastWeekCount = all.filter(record => week.includes(localDateKey(new Date(record.occurred_at)))).length;
     const monthAverage = (month.length / Math.max(1, now.getDate()) * 7).toFixed(1).replace('.', ',');
     const chart = chartDataFor(own, chartPeriod);
     const recent = [...activities].sort((a, b) => b.occurred_at.localeCompare(a.occurred_at)).slice(0, 3);
-    const daysPercent = Math.round(activeDays / Math.max(1, now.getDate()) * 100);
+    const daysPercent = Math.round(ownActiveDays / Math.max(1, now.getDate()) * 100);
     const gauge = gaugeType === 'ring'
       ? `<svg viewBox="0 0 120 120" width="140" role="img" aria-label="${daysPercent}% dos dias do mês com registro">
           <circle cx="60" cy="60" r="48" fill="none" stroke="var(--soft)" stroke-width="16"/>
@@ -571,7 +645,9 @@
             <path d="M100 100V42" stroke="var(--ink)" stroke-width="5" stroke-linecap="round" transform="rotate(${daysPercent * 1.8 - 90} 100 100)"/>
             <circle cx="100" cy="100" r="9" fill="var(--ink)"/>
           </svg>`;
-    return `${pageTitle('Visão geral', 'O que rolou por último e os seus números.')}
+    return `${pageTitle('Início', 'Destaques do grupo, visão geral e os seus números.')}
+      ${highlightsMarkup()}
+      <div class="top section-title"><h2>Visão geral do grupo</h2><span class="sub">Somando os registros de todos os membros</span></div>
       <div class="kpis">
         ${kpi('Neste mês', month.length, true)}
         ${kpi('Média semanal', monthAverage)}
@@ -592,7 +668,7 @@
               <option value="bar" ${gaugeType === 'bar' ? 'selected' : ''}>Barra</option>
             </select>
           </div>
-          ${gauge}<div class="num">${daysPercent}%</div><div class="sub">dos dias do mês com registro</div>
+          ${gauge}<div class="num">${daysPercent}%</div><div class="sub">dos seus dias do mês com registro</div>
         </section>
       </div>
       <div class="row dashboard-row">
@@ -604,11 +680,11 @@
   }
 
   function renderCalendar() {
-    const own = personalActivities();
+    const own = calendarActivities();
     const dateRecords = selectedDate
       ? own.filter(record => localDateKey(new Date(record.occurred_at)) === selectedDate)
       : [];
-    return `${pageTitle('Calendário', 'Toque em um dia para ver os seus registros.')}
+    return `${pageTitle('Calendário', calendarScope === 'group' ? 'Toque em um dia para ver os registros do grupo todo.' : 'Toque em um dia para ver os seus registros.')}
       <div class="row calendar-layout">
         ${calendarMarkup(calendarMonth)}
         <section class="card">
@@ -1467,6 +1543,10 @@
     }
     if (action === 'calendar-month') {
       calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + Number(value), 1);
+      await showPage(pageKey);
+    }
+    if (action === 'calendar-scope') {
+      calendarScope = value === 'group' ? 'group' : 'mine';
       await showPage(pageKey);
     }
     if (action === 'select-date') {
