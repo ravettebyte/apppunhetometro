@@ -96,5 +96,12 @@ await provisionAdmin().catch(error => console.error('Falha ao criar administrado
 app.listen(Number(process.env.PORT) || 8000);
 
 export const config = {
-  includedFiles: ['../../index.html', '../../styles.css', '../../client.js', '../../punhetometro-icon.jpg']
+  includedFiles: [
+    '../../index.html', '../../styles.css', '../../client.js', '../../punhetometro-icon.jpg',
+    // O empacotador do Netlify sempre ignora os pacotes @aws-sdk (eles vêm prontos no
+    // AWS Lambda, mas não no Netlify Server). Sem incluí-los aqui, o servidor falha ao
+    // iniciar com "Cannot find module '@aws-sdk/client-s3'".
+    '../../node_modules/@aws-sdk/**', '../../node_modules/@aws/**', '../../node_modules/@smithy/**',
+    '../../node_modules/bowser/**', '../../node_modules/tslib/**'
+  ]
 };
