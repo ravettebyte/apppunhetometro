@@ -10,6 +10,7 @@
     "start": "node --env-file=.env server.js",
     "dev": "node --watch --env-file=.env server.js",
     "preview": "node scripts/preview.js",
+    "build:netlify": "node scripts/build-netlify.js",
     "admin:provision": "node --env-file=.env scripts/provision-admin.js",
     "test": "node --test"
   },

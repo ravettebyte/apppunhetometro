@@ -70,23 +70,27 @@ apropriado; JSON não oferece as mesmas garantias de concorrência e recuperaç�
 - Sem SMTP em desenvolvimento, os e-mails de teste (incluindo links com token)
   são impressos no terminal local; configure SMTP para entrega real. Não use esse
   modo de desenvolvimento em produção.
+- Em produção, configure SMTP para que convites e recuperação de senha por e-mail
+  sejam entregues. O login de contas já provisionadas não depende de SMTP.
 - Em desenvolvimento, uploads ficam em `database/uploads/private` e só são
   servidos por rotas autenticadas. Para armazená-los em S3 compatível, configure
   `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` e
   `S3_SECRET_ACCESS_KEY`.
-- Em produção, o armazenamento privado S3 é obrigatório.
+- Em produção, configure S3 ou use um disco persistente para o armazenamento
+  privado; sistemas de arquivos efêmeros perdem fotos após reiniciar.
 - Produção: `APP_ORIGIN` deve ser a origem HTTPS e `TRUST_PROXY=1` somente atrás
   de um proxy confiável corretamente configurado.
 - Não altere `MFA_ENCRYPTION_KEY` depois de ativar MFA sem migrar os segredos.
 
 ## Administrador
 
-O primeiro administrador pode ser criado somente pelo script local de
-provisionamento, com nome de usuário e senha, e entra sem configuração adicional.
-Forneça a senha inicial somente por variável de ambiente no provisionamento, nunca
-no frontend ou no repositório. Remova as variáveis `ADMIN_*` do ambiente após o
-uso. No painel, o administrador pode criar, editar, bloquear, desbloquear, excluir
-e redefinir as senhas dos usuários. Senhas existentes nunca são reveladas.
+O primeiro administrador pode ser criado pelo script de provisionamento ou,
+quando as três variáveis `ADMIN_*` estiverem configuradas, na inicialização do
+servidor. O bootstrap só cria uma conta quando ainda não existe administrador e
+nunca substitui sua senha. Forneça a senha inicial somente por variável secreta
+no serviço do backend, nunca no frontend ou no repositório. No painel, o
+administrador pode criar, editar, bloquear, desbloquear, excluir e redefinir as
+senhas dos usuários. Senhas existentes nunca são reveladas.
 
 ## Docker
 
@@ -95,6 +99,45 @@ JSON e, no modo local, para `database/uploads/private`. O `.dockerignore` impede
 que dados e fotos privados entrem na imagem. Forneça as variáveis do `.env` ao
 iniciar o container; nunca inclua o arquivo `.env` na imagem. Em produção, os
 uploads ficam no armazenamento S3 privado configurado.
+
+## Frontend no Netlify
+
+O Netlify publica o frontend e encaminha `/api/*` para o backend Express. O
+backend precisa ficar em um serviço Node/Docker com armazenamento persistente;
+Netlify Functions não preservam o arquivo JSON e as sessões entre execuções.
+
+O `render.yaml` fornece um Blueprint para hospedar a API Express no Render com
+disco persistente para o banco e arquivos privados. O plano Starter do Render é
+pago e necessário para o disco persistente.
+
+1. Crie o site Netlify conectado a este repositório. O build exige a API e pode
+   falhar até as etapas seguintes estarem concluídas; isso evita publicar um
+   login que não consegue acessar o backend. Anote a URL Netlify atribuída ao
+   site para usar como `APP_ORIGIN`.
+2. No Render, crie um Blueprint a partir do mesmo repositório e selecione
+   `render.yaml`. Informe a URL HTTPS do site Netlify em `APP_ORIGIN` e defina
+   `ADMIN_PASSWORD` como segredo no formulário do Render. O Blueprint gera as
+   chaves de sessão, rate limit e MFA e monta um disco persistente. A conta inicial
+   `r4vett3` é criada automaticamente somente quando o banco ainda não contém
+   administrador; a senha não é escrita no código.
+3. Após o serviço do Render ficar saudável, copie sua URL HTTPS para
+   `BACKEND_URL` nas variáveis do Netlify. Habilite essa variável para build e
+   Functions e publique novamente. O build consulta `/health/ready` e só
+   publica quando o backend responde como pronto.
+
+O proxy preserva os cookies de sessão e encaminha origem e token CSRF. Sem
+`BACKEND_URL`, a API retorna uma mensagem JSON explícita em vez da página HTML
+de erro 404 do Netlify. Antes de publicar, o build valida `BACKEND_URL` e exige
+que `/health/ready` responda `{"status":"ready"}`; assim, um deploy com API
+ausente ou indisponível é interrompido em vez de publicar um login quebrado.
+Não publique a pasta raiz do repositório como conteúdo estático.
+
+O usuário administrador pertence ao banco persistente do backend, não ao site
+estático. Preserve o mesmo volume/banco ao trocar de deploy. No Blueprint Render,
+o administrador inicial é criado na primeira inicialização usando
+`ADMIN_USERNAME`, `ADMIN_DISPLAY_NAME` e `ADMIN_PASSWORD`; o bootstrap não
+substitui uma conta existente. Nunca coloque a senha em `netlify.toml`, no
+repositório ou nas variáveis públicas do frontend.
 
 ## Backup e validação
 

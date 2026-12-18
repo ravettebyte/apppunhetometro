@@ -1,0 +1,36 @@
+services:
+  - type: web
+    name: punhetrometro-api
+    runtime: node
+    plan: starter
+    region: ohio
+    buildCommand: npm ci
+    startCommand: node server.js
+    healthCheckPath: /health/ready
+    disk:
+      name: punhetrometro-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: JSON_DB_PATH
+        value: /var/data/data.json
+      - key: TRUST_PROXY
+        value: "1"
+      - key: APP_ORIGIN
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: RATE_LIMIT_SECRET
+        generateValue: true
+      - key: MFA_ENCRYPTION_KEY
+        generateValue: true
+      - key: ADMIN_USERNAME
+        value: r4vett3
+      - key: ADMIN_DISPLAY_NAME
+        value: R4VETT3
+      - key: ADMIN_PASSWORD
+        sync: false

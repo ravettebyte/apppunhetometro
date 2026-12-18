@@ -41,19 +41,10 @@ const config = {
 if (new URL(config.APP_ORIGIN).origin !== config.APP_ORIGIN) {
   throw new Error('APP_ORIGIN precisa conter somente a origem, sem caminho ou barra final.');
 }
-if (config.isProduction) {
-  if (new URL(config.APP_ORIGIN).protocol !== 'https:') {
-    throw new Error('APP_ORIGIN precisa usar HTTPS em produção.');
-  }
-  const requiredProduction = [
-    'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASSWORD', 'SMTP_FROM',
-    'S3_ENDPOINT', 'S3_REGION', 'S3_BUCKET', 'S3_ACCESS_KEY_ID',
-    'S3_SECRET_ACCESS_KEY', 'MFA_ENCRYPTION_KEY'
-  ];
-  const missing = requiredProduction.filter(key => !config[key]);
-  if (missing.length) {
-    throw new Error(`Configuração de produção incompleta: ${missing.join(', ')}`);
-  }
+if (config.isProduction && new URL(config.APP_ORIGIN).protocol !== 'https:') {
+  throw new Error('APP_ORIGIN precisa usar HTTPS em produção.');
+}
+if (config.MFA_ENCRYPTION_KEY) {
   const mfaKey = Buffer.from(config.MFA_ENCRYPTION_KEY, 'base64');
   if (mfaKey.length !== 32) throw new Error('MFA_ENCRYPTION_KEY precisa ser uma chave base64 de 32 bytes.');
 }

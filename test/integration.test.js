@@ -402,6 +402,31 @@ test('provisionamento grava administrador somente como hash no JSON', async () =
     assert.notEqual(state.users[0].passwordHash, password);
     assert.equal(state.groups.length, 1);
     assert.equal(state.groupMembers[0].status, 'active');
+
+    const rerun = require('node:child_process').spawnSync(
+      process.execPath,
+      [path.join(projectPath, 'scripts', 'provision-admin.js')],
+      {
+        cwd: projectPath,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          NODE_ENV: 'test',
+          APP_ORIGIN: 'http://127.0.0.1',
+          SESSION_SECRET: 'test-session-secret-32-characters-long',
+          RATE_LIMIT_SECRET: 'test-rate-limit-secret-32-chars-long',
+          MFA_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+          JSON_DB_PATH: adminDatabasePath,
+          ADMIN_USERNAME: 'admin',
+          ADMIN_DISPLAY_NAME: 'Test Admin',
+          ADMIN_PASSWORD: 'another-test-password-not-stored'
+        }
+      }
+    );
+    assert.equal(rerun.status, 0, rerun.stderr || rerun.stdout);
+    const unchanged = JSON.parse(await fs.readFile(adminDatabasePath, 'utf8'));
+    assert.equal(unchanged.users.length, 1);
+    assert.equal(unchanged.users[0].passwordHash, state.users[0].passwordHash);
   } finally {
     await fs.rm(adminDatabasePath, { force: true });
   }

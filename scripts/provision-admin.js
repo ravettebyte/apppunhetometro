@@ -4,7 +4,7 @@ const { randomUUID } = require('node:crypto');
 const db = require('../src/db');
 const { hashPassword } = require('../src/services/security-crypto');
 
-async function main() {
+async function provisionAdmin() {
   const username = process.env.ADMIN_USERNAME?.trim().toLowerCase();
   const displayName = process.env.ADMIN_DISPLAY_NAME?.trim();
   const password = process.env.ADMIN_PASSWORD;
@@ -46,16 +46,21 @@ async function main() {
     });
     return true;
   });
-  if (!created) {
-    console.log('Já existe um administrador; nenhuma alteração foi feita.');
-    return;
-  }
-  console.log(`Administrador criado: @${username}`);
+  return { created, username };
 }
 
-main()
-  .then(() => db.end())
-  .catch(error => {
-    console.error(error.message);
-    process.exitCode = 1;
-  });
+if (require.main === module) {
+  provisionAdmin()
+    .then(({ created, username }) => {
+      console.log(created
+        ? `Administrador criado: @${username}`
+        : 'Já existe um administrador; nenhuma alteração foi feita.');
+    })
+    .catch(error => {
+      console.error(error.message);
+      process.exitCode = 1;
+    })
+    .finally(() => db.end());
+}
+
+module.exports = provisionAdmin;
