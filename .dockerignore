@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+node_modules
+test
+coverage
+*.log
+*.dump
+database/*.json
+database/*.json.*.tmp
+database/uploads

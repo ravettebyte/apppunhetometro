@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Punhetômetro</title>
+  <link rel="icon" type="image/jpeg" href="/punhetometro-icon.jpg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800;900&family=Unbounded:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main id="authScreen" data-auth-theme="light">
+    <div class="auth-card">
+      <h1>Punhetômetro</h1>
+      <p id="authStatus">A carregar...</p>
+    </div>
+  </main>
+
+  <header id="appHeader" class="barra" hidden></header>
+  <div id="app" class="app" hidden>
+    <nav id="nav" aria-label="Navegação principal"></nav>
+    <main id="page" tabindex="-1"></main>
+  </div>
+  <dialog id="appDialog"></dialog>
+  <div id="toast" role="status" hidden></div>
+
+  <script>
+  const $ = id => document.getElementById(id);
+  let csrfToken = '';
+  let currentUser = null;
+  let startApp;
+  let showPage;
+
+  function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[char]);
+  }
+
+  async function api(path, options = {}) {
+    const method = options.method || 'GET';
+    const headers = { ...(options.headers || {}) };
+    if (method !== 'GET' && method !== 'HEAD') {
+      headers['x-csrf-token'] = csrfToken;
+    }
+    if (options.body && !(options.body instanceof FormData) && !(options.body instanceof Blob) && typeof options.body !== 'string') {
+      headers['content-type'] = 'application/json';
+      options.body = JSON.stringify(options.body);
+    }
+    const response = await fetch(path, { ...options, method, headers, credentials: 'same-origin' });
+    const text = await response.text();
+    let data = {};
+    if (text) {
+      try { data = JSON.parse(text); } catch { data = { error: text }; }
+    }
+    if (!response.ok) {
+      const error = new Error(data.error || data.message || 'Não foi possível concluir a operação.');
+      error.status = response.status;
+      error.code = data.code;
+      error.data = data;
+      throw error;
+    }
+    return data;
+  }
+
+  async function refreshCsrf() {
+    const data = await api('/api/csrf');
+    csrfToken = data.csrfToken;
+  }
+
+  function authCard(content) {
+    $('authScreen').innerHTML = `
+      <div class="auth-layout">
+        <aside class="auth-side auth-side-left" aria-hidden="true">
+          <div class="auth-brand">${brandMark}<span>Punhetômetro</span></div>
+          <div class="auth-side-copy">
+            <span class="auth-kicker">ACOMPANHE EM GRUPO</span>
+            <h2>Acompanhe o ritmo do seu grupo.</h2>
+            <p>Contem os pontos, entreguem os amigos e descubram quem anda com a mão na massa.</p>
+          </div>
+          <div class="auth-art auth-art-chart">
+            <div class="auth-art-top"><span>RITMO DO GRUPO</span><span class="auth-live"><i></i> EM DIA</span></div>
+            <div class="auth-bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="auth-art-bottom"><span>Evolução compartilhada</span><b>✦</b></div>
+          </div>
+          <span class="auth-orbit auth-orbit-one"></span>
+          <span class="auth-orbit auth-orbit-two"></span>
+        </aside>
+        <section class="auth-main">
+          <div class="auth-main-top">
+            <div class="auth-mobile-brand">${brandMark}<span>Punhetômetro</span></div>
+            <button type="button" class="auth-theme-toggle" id="authThemeToggle"></button>
+          </div>
+          <div class="auth-card">
+            <div class="auth-card-mark">${brandMark}</div>
+            ${content}
+          </div>
+          <p class="auth-privacy"><span>●</span> Seu grupo, em um só lugar · Acesso protegido</p>
+        </section>
+        <aside class="auth-side auth-side-right" aria-hidden="true">
+          <div class="auth-side-note"><span class="auth-note-icon">✳</span><span>NO MESMO RITMO</span></div>
+          <div class="auth-orbit-art">
+            <span class="orbit-ring orbit-ring-outer"></span>
+            <span class="orbit-ring orbit-ring-inner"></span>
+            <span class="orbit-dot orbit-dot-a"></span>
+            <span class="orbit-dot orbit-dot-b"></span>
+            <span class="orbit-dot orbit-dot-c"></span>
+            <span class="orbit-spark">✦</span>
+            <span class="orbit-core">${brandMark}</span>
+          </div>
+          <div class="auth-quote">
+            <span class="auth-quote-star">✦</span>
+            <p>Cada registro conta.<br><strong>Juntos, é melhor.</strong></p>
+            <span class="auth-quote-caption">UM DIA DE CADA VEZ</span>
+          </div>
+          <div class="auth-color-dots"><i></i><i></i><i></i><i></i><i></i></div>
+        </aside>
+      </div>`;
+    applyAuthTheme(localStorage.getItem('punhe-auth-theme') === 'dark' ? 'dark' : 'light');
+  }
+
+  function applyAuthTheme(theme) {
+    const isDark = theme === 'dark';
+    $('authScreen').dataset.authTheme = isDark ? 'dark' : 'light';
+    const button = $('authThemeToggle');
+    button.textContent = isDark ? '☼  Modo claro' : '☾  Modo escuro';
+    button.setAttribute('aria-label', isDark ? 'Ativar modo claro' : 'Ativar modo escuro');
+    button.onclick = () => {
+      const nextTheme = $('authScreen').dataset.authTheme === 'dark' ? 'light' : 'dark';
+      localStorage.setItem('punhe-auth-theme', nextTheme);
+      applyAuthTheme(nextTheme);
+    };
+  }
+
+  const brandMark = '<img src="/punhetometro-icon.jpg" alt="">';
+
+  function showLogin(error = '') {
+    const params = new URLSearchParams(location.search);
+    if (params.has('reset')) return showReset(params.get('reset'));
+    authCard(`
+      <span class="auth-kicker auth-form-kicker">ACESSO EXCLUSIVO</span>
+      <h1>Que bom ter você aqui.</h1>
+      <p class="auth-intro">Acesse o espaço do seu grupo com as credenciais fornecidas pelo administrador.</p>
+      <form id="loginForm">
+        <label for="username">Nome de usuário</label>
+        <input id="username" name="username" autocomplete="username" placeholder="Seu nome de usuário" required>
+        <label for="password">Senha</label>
+        <div class="auth-password-wrap">
+          <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Sua senha" required>
+          <button type="button" id="togglePassword" class="auth-password-toggle" aria-label="Mostrar senha" aria-pressed="false">Mostrar</button>
+        </div>
+        <div class="error auth-error" id="loginError">${escapeHtml(error)}</div>
+        <button class="cta auth-submit" type="submit"><span>Entrar</span><span aria-hidden="true">→</span></button>
+      </form>
+      <p class="auth-help">Ainda não tem acesso? Peça uma conta ao administrador do grupo.</p>
+    `);
+    $('loginForm').onsubmit = login;
+    $('togglePassword').onclick = () => {
+      const input = $('password');
+      const isVisible = input.type === 'text';
+      input.type = isVisible ? 'password' : 'text';
+      $('togglePassword').textContent = isVisible ? 'Mostrar' : 'Ocultar';
+      $('togglePassword').setAttribute('aria-label', isVisible ? 'Mostrar senha' : 'Ocultar senha');
+      $('togglePassword').setAttribute('aria-pressed', String(!isVisible));
+    };
+  }
+
+  async function login(event) {
+    event.preventDefault();
+    const form = new FormData(event.target);
+    try {
+      await refreshCsrf();
+      const data = await api('/api/auth/login', {
+        method: 'POST',
+        body: {
+          username: form.get('username'),
+          password: form.get('password')
+        }
+      });
+      csrfToken = data.csrfToken;
+      await startApp();
+    } catch (error) {
+      if (error.status === 428 && error.code === 'ADMIN_MFA_REQUIRED') {
+        csrfToken = error.data.csrfToken;
+        showMfaLogin();
+        return;
+      }
+      $('loginError').textContent = error.message;
+    }
+  }
+
+  function showReset(token) {
+    authCard(`
+      <h1>Nova senha</h1>
+      <form id="resetForm">
+        <label for="resetPassword">Senha nova</label><input id="resetPassword" name="password" type="password" minlength="12" maxlength="128" required>
+        <div class="error" id="resetError"></div>
+        <div class="actions"><button class="cta" type="submit">Atualizar senha</button></div>
+      </form>
+    `);
+    $('resetForm').onsubmit = async event => {
+      event.preventDefault();
+      try {
+        await refreshCsrf();
+        await api('/api/auth/password/reset', { method:'POST', body:{ token, password:new FormData(event.target).get('password') } });
+        history.replaceState({}, '', '/');
+        showLogin('Senha atualizada. Entre novamente.');
+      } catch (error) {
+        $('resetError').textContent = error.message;
+      }
+    };
+  }
+
+  function showMfaLogin(error = '') {
+    authCard(`
+      <span class="auth-kicker auth-form-kicker">VERIFICAÇÃO ADICIONAL</span>
+      <h1>Confirme que é você.</h1>
+      <p class="auth-intro">Digite o código de 6 dígitos do seu aplicativo autenticador.</p>
+      <form id="mfaLoginForm">
+        <label for="mfaLoginCode">Código de autenticação</label>
+        <input id="mfaLoginCode" name="totp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000" required>
+        <div class="error auth-error" id="mfaLoginError">${escapeHtml(error)}</div>
+        <button class="cta auth-submit" type="submit"><span>Verificar e entrar</span><span aria-hidden="true">→</span></button>
+      </form>
+      <button type="button" id="backToLogin" class="auth-back">Voltar ao login</button>
+    `);
+    $('mfaLoginForm').onsubmit = async event => {
+      event.preventDefault();
+      try {
+        const data = await api('/api/auth/mfa/login', {
+          method: 'POST',
+          body: { totp: new FormData(event.target).get('totp') }
+        });
+        csrfToken = data.csrfToken;
+        await startApp();
+      } catch (requestError) {
+        $('mfaLoginError').textContent = requestError.message;
+      }
+    };
+    $('backToLogin').onclick = () => showLogin();
+  }
+
+  async function showMfaSetup() {
+    try {
+      const start = await api('/api/auth/mfa/setup/start', { method:'POST', body:{} });
+      authCard(`
+        <h1>Configuração obrigatória do administrador</h1>
+        <p>Adicione esta chave no aplicativo autenticador:</p>
+        <pre>${escapeHtml(start.secret)}</pre>
+        <form id="mfaForm">
+          <label for="mfaCode">Código de 6 dígitos</label>
+          <input id="mfaCode" name="totp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required>
+          <div class="error" id="mfaError"></div>
+          <button class="cta" type="submit">Ativar MFA</button>
+        </form>
+      `);
+      $('mfaForm').onsubmit = async event => {
+        event.preventDefault();
+        try {
+          const data = await api('/api/auth/mfa/setup/confirm', { method:'POST', body:{ totp:new FormData(event.target).get('totp') } });
+          csrfToken = data.csrfToken;
+          await startApp();
+        } catch (error) {
+          $('mfaError').textContent = error.message;
+        }
+      };
+    } catch (error) {
+      showLogin(error.message);
+    }
+  }
+
+  async function importLegacyData() {
+    const legacy = localStorage.getItem('pm2');
+    if (!legacy) return;
+    if (localStorage.getItem('pm2-import-complete-v1') === '1') {
+      localStorage.removeItem('pm2');
+      localStorage.removeItem('pm2-auth-v1');
+      return;
+    }
+    try {
+      const state = JSON.parse(legacy);
+      if (typeof state.foto === 'string' && /^data:image\/(jpeg|png|webp);base64,/i.test(state.foto)) {
+        const photo = await fetch(state.foto).then(response => response.blob());
+        const type = photo.type === 'image/png' || photo.type === 'image/webp'
+          ? photo.type
+          : 'image/jpeg';
+        await api('/api/uploads', {
+          method:'POST',
+          body: photo,
+          headers:{ 'content-type': type }
+        });
+      }
+      await api('/api/profile/import', {
+        method:'POST',
+        body:{
+          name: state.nome,
+          username: state.user,
+          color: state.cor,
+          tags: state.tags,
+          regs: state.regs
+        }
+      });
+      localStorage.setItem('pm2-import-complete-v1', '1');
+      localStorage.removeItem('pm2');
+      localStorage.removeItem('pm2-auth-v1');
+    } catch (error) {
+      if (error.status === 409 && error.code === 'LEGACY_IMPORT_ALREADY_DONE') {
+        localStorage.setItem('pm2-import-complete-v1', '1');
+        localStorage.removeItem('pm2');
+        localStorage.removeItem('pm2-auth-v1');
+        return;
+      }
+      console.warn('Importação local pendente:', error.message);
+    }
+  }
+
+  async function renderMembers() {
+    const data = await api('/api/admin/users');
+    $('page').innerHTML = `
+      <div class="card">
+        <h2>Gerenciar usuários</h2>
+        <p class="sub">Crie contas, atualize dados e controle o acesso do grupo.</p>
+        ${data.users.map(user => `
+          <div class="item user-account">
+            <div class="txt">
+              <strong>${escapeHtml(user.displayName)}</strong>
+              <small>@${escapeHtml(user.username)} · Criada em ${new Date(user.createdAt).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })}</small>
+              <small>Último acesso: ${user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString('pt-BR') : 'Nunca acessou'}</small>
+              <span class="tag">${user.isPrimaryAdmin ? 'Administrador principal' : user.isBlocked ? 'Bloqueado' : 'Ativo'}</span>
+            </div>
+            ${user.isPrimaryAdmin ? '' : `
+              <div class="user-actions">
+                <button type="button" data-toggle-user="${escapeHtml(user.id)}" data-blocked="${user.isBlocked}">
+                  ${user.isBlocked ? 'Desbloquear' : 'Bloquear'}
+                </button>
+                <button type="button" data-delete-user="${escapeHtml(user.id)}">Excluir</button>
+              </div>
+              <details class="user-detail">
+                <summary>Editar dados</summary>
+                <form data-edit-user="${escapeHtml(user.id)}">
+                  <label>Nome de usuário</label><input name="username" minlength="3" maxlength="24" value="${escapeHtml(user.username)}" required>
+                  <label>Nome de exibição</label><input name="displayName" maxlength="40" value="${escapeHtml(user.displayName)}" required>
+                  <button class="cta" type="submit">Salvar alterações</button>
+                </form>
+              </details>
+              <details class="user-detail">
+                <summary>Redefinir senha</summary>
+                <form data-reset-user-password="${escapeHtml(user.id)}">
+                  <label>Nova senha</label><input name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
+                  <button class="cta" type="submit">Definir nova senha</button>
+                </form>
+              </details>
+            `}
+          </div>`).join('') || '<p>Nenhum usuário cadastrado.</p>'}
+        <div class="error" id="memberActionError" role="status"></div>
+      </div>
+      <div class="card">
+        <h2>Criar usuário</h2>
+        <form id="memberForm">
+          <label>Nome de usuário</label><input name="username" minlength="3" maxlength="24" autocomplete="off" required>
+          <label>Nome de exibição</label><input name="displayName" maxlength="40" required>
+          <label>Senha inicial</label><input name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
+          <div class="actions"><button class="cta" type="submit">Criar conta</button></div>
+        </form>
+        <div class="error" id="memberError"></div>
+      </div>
+    `;
+    $('memberForm').onsubmit = async event => {
+      event.preventDefault();
+      try {
+        const form = new FormData(event.target);
+        await api('/api/admin/users', { method:'POST', body:{
+          username: form.get('username'),
+          displayName: form.get('displayName'),
+          password: form.get('password')
+        } });
+        await renderMembers();
+      } catch (error) {
+        $('memberError').textContent = error.message;
+      }
+    };
+    document.querySelectorAll('[data-edit-user]').forEach(formElement => formElement.onsubmit = async event => {
+      event.preventDefault();
+      const form = new FormData(event.target);
+      try {
+        await api(`/api/admin/users/${encodeURIComponent(formElement.dataset.editUser)}`, {
+          method:'PATCH',
+          body:{ username:form.get('username'), displayName:form.get('displayName') }
+        });
+        await renderMembers();
+      } catch (error) {
+        $('memberActionError').textContent = error.message;
+      }
+    });
+    document.querySelectorAll('[data-reset-user-password]').forEach(formElement => formElement.onsubmit = async event => {
+      event.preventDefault();
+      try {
+        await api(`/api/admin/users/${encodeURIComponent(formElement.dataset.resetUserPassword)}/password`, {
+          method:'POST',
+          body:{ password:new FormData(event.target).get('password') }
+        });
+        await renderMembers();
+      } catch (error) {
+        $('memberActionError').textContent = error.message;
+      }
+    });
+    document.querySelectorAll('[data-toggle-user]').forEach(button => button.onclick = async () => {
+      try {
+        await api(`/api/admin/users/${encodeURIComponent(button.dataset.toggleUser)}/status`, {
+          method:'PATCH',
+          body:{ isBlocked:button.dataset.blocked !== 'true' }
+        });
+        await renderMembers();
+      } catch (error) {
+        $('memberActionError').textContent = error.message;
+      }
+    });
+    document.querySelectorAll('[data-delete-user]').forEach(button => button.onclick = async () => {
+      if (!confirm('Excluir este usuário permanentemente? Esta ação não pode ser desfeita.')) return;
+      try {
+        await api(`/api/admin/users/${encodeURIComponent(button.dataset.deleteUser)}`, { method:'DELETE' });
+        await renderMembers();
+      } catch (error) {
+        $('memberActionError').textContent = error.message;
+      }
+    });
+  }
+
+  </script>
+  <script src="/client.js"></script>
+</body>
+</html>
