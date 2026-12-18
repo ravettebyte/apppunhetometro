@@ -12,7 +12,7 @@ const { csrfProtection, csrfToken } = require('./middleware/csrf');
 const { databaseRateLimit } = require('./middleware/rate-limit');
 
 const app = express();
-const projectRoot = path.resolve(__dirname, '..');
+const projectRoot = process.env.APP_ROOT || path.resolve(__dirname, '..');
 const indexPath = path.join(projectRoot, 'index.html');
 const iconPath = path.join(projectRoot, 'punhetometro-icon.jpg');
 
