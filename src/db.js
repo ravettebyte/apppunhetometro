@@ -25,11 +25,28 @@ const emptyState = () => ({
 });
 
 const databasePath = config.jsonDbPath;
+const useBlobs = Boolean(process.env.NETLIFY || process.env.NETLIFY_BLOBS_CONTEXT);
+const blobKey = 'data.json';
+let blobStore;
+function store() {
+  if (!blobStore) {
+    const { getStore } = require('@netlify/blobs');
+    blobStore = getStore({ name: 'punhetometro-db', consistency: 'strong' });
+  }
+  return blobStore;
+}
 let writes = Promise.resolve();
+
+async function readText() {
+  if (!useBlobs) return fs.readFile(databasePath, 'utf8');
+  const text = await store().get(blobKey, { type: 'text' });
+  if (text === null) throw Object.assign(new Error('not found'), { code: 'ENOENT' });
+  return text;
+}
 
 async function load() {
   try {
-    const text = await fs.readFile(databasePath, 'utf8');
+    const text = await readText();
     const parsed = JSON.parse(text);
     if (!parsed || parsed.version !== 1) {
       throw new Error('O arquivo JSON contém uma versão de banco incompatível.');
@@ -48,6 +65,10 @@ async function load() {
 }
 
 async function save(state) {
+  if (useBlobs) {
+    await store().set(blobKey, JSON.stringify(state));
+    return;
+  }
   await fs.mkdir(path.dirname(databasePath), { recursive: true });
   const temporaryPath = `${databasePath}.${randomUUID()}.tmp`;
   try {
